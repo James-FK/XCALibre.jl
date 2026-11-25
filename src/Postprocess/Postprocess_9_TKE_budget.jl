@@ -311,7 +311,7 @@ function compute_budget_terms!(tke::TKEBudget, time, config)
     ## Diffusion due to viscosity = ν∇²k ##
     interpolate!(tke.fluxf, gradk, config)
     isempty(periodicBCs) || correct_boundaries!(tke.fluxf, gradk, periodicBCs, time, config)
-    foreach(IDs_range -> correct_gradient!(tke.fluxf, tke.k, IDs_range, config), walls)
+    foreach(IDs_range -> zero_wall_gradient!(tke.fluxf, IDs_range, config), walls)
     div!(tke.diffusion_viscous, tke.fluxf, config)
     diffusion_viscous, gradkv = field_values(tke.diffusion_viscous), field_values(gradk)
     convection = field_values(tke.convection)
@@ -403,25 +403,15 @@ end
     kf[IDs_range[i]] = zero(eltype(kf))
 end
 
-# Face gradient of k on a wall patch: one-sided normal gradient to the wall value k = 0
-correct_gradient!(gradkf::FaceVectorField, k::ScalarField, IDs_range::UnitRange, config) = begin
-    (; faces, boundary_cellsID) = k.mesh
+# Face gradient of k on a wall patch: zero. The fluctuations vanish linearly at a no-slip wall (u' = O(y)), so
+# k = O(y²) and ∂k/∂n = 0 there; the viscous diffusion then integrates to zero over a walled domain, as ν∇²k does.
+# The one-sided gradient k_c/δ to the wall value k = 0 is O(1) wrong for k = O(y²): it put a spurious sink
+# ν k_c/(δ h) into the wall cells (h their height), ~25% of ν∂²k/∂y² there in a turbulent boundary layer.
+zero_wall_gradient!(gradkf::FaceVectorField, IDs_range::UnitRange, config) = begin
     (; backend, workgroup) = config.hardware
-    kernel! = _sized(_correct_gradient!, backend, workgroup, length(IDs_range))
-    kernel!(gradkf.x.values, gradkf.y.values, gradkf.z.values, k.values, IDs_range, faces,
-        boundary_cellsID)
+    kernel! = _sized(_zero_patch!, backend, workgroup, length(IDs_range))
+    kernel!(gradkf.x.values, gradkf.y.values, gradkf.z.values, IDs_range)
     nothing
-end
-
-@kernel inbounds=true function _correct_gradient!(x, y, z, k, IDs_range, faces, boundary_cellsID)
-    i = @index(Global)
-    fID = IDs_range[i]
-    cID = boundary_cellsID[fID]
-    # the boundary face delta is the wall-normal distance of the cell centre
-    grad = -k[cID]/faces.delta[fID]*faces.normal[fID]
-    x[fID] = grad[1]
-    y[fID] = grad[2]
-    z[fID] = grad[3]
 end
 
 function convert_time_to_iterations(tke::TKEBudget, model, dt, iterations)

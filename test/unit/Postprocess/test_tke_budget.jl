@@ -100,13 +100,15 @@ end
     @test all(iszero, tke.dissipation_SGS.values) # no modelled stress
     @test all(iszero, tke.diffusion_SGS.values)
 
-    # k = 0 on the walls: viscous diffusion removes k from the wall cells only
-    wall_cells = unique(mesh.boundary_cellsID)
-    @test all(<(0), tke.diffusion_viscous.values[wall_cells])
     # fluctuations vanish on the walls, so the pressure flux through them is zero and the
     # pressure diffusion integrates to zero over the domain
     volumes = [cell.volume for cell ∈ mesh.cells]
     @test abs(dot(tke.diffusion_pressure.values, volumes)) < 1e-10*sum(volumes)
+    # k = O(y²) at a no-slip wall, so ∂k/∂n = 0 there and the viscous diffusion integrates to zero too,
+    # while k = 0 on the wall faces still makes it nonzero in the cells next to the walls
+    @test abs(dot(tke.diffusion_viscous.values, volumes)) < 1e-10*sum(volumes)
+    wall_cells = unique(mesh.boundary_cellsID)
+    @test maximum(abs, tke.diffusion_viscous.values[wall_cells]) > 1e-6
     @test all(isfinite, tke.convection.values)
 
     @test_throws ArgumentError TKEBudget(model; names=["a", "b"])
