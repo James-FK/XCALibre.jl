@@ -265,7 +265,7 @@ field_values(t::TensorField) = TensorValues(
     t.yx.values, t.yy.values, t.yz.values,
     t.zx.values, t.zy.values, t.zz.values)
 
-field_values(v::VectorField) = VectorValues(v.x.values, v.y.values, v.z.values)
+field_values(v::Union{VectorField,FaceVectorField}) = VectorValues(v.x.values, v.y.values, v.z.values)
 
 # the transpose shares the storage with the roles of the off-diagonal arrays swapped
 transpose_values(t::TensorField) = TensorValues(
